@@ -1,4 +1,4 @@
-# odoo-rpc
+# unergy-odoo
 
 Lightweight Odoo XML-RPC client for Python. No Django required.
 
@@ -6,10 +6,10 @@ Lightweight Odoo XML-RPC client for Python. No Django required.
 
 ```bash
 # Local install (editable)
-pip install -e /path/to/odoo-rpc
+pip install -e /path/to/unergy-odoo
 
 # With uv
-uv add /path/to/odoo-rpc
+uv add /path/to/unergy-odoo
 ```
 
 ## Configuration
@@ -34,7 +34,7 @@ odoo = Odoo("hr.payslip", host="https://...", db="mydb", username="u", password=
 ### `Odoo` — model client
 
 ```python
-from odoo_rpc import Odoo
+from unergy_odoo import Odoo
 
 # Query records
 payslips = Odoo("hr.payslip").filter(
@@ -60,7 +60,7 @@ Odoo("res.partner").delete([record_id])
 Useful for discovering models, fields, and relations without risking writes.
 
 ```python
-from odoo_rpc import OdooExplorer
+from unergy_odoo import OdooExplorer
 
 explorer = OdooExplorer()
 
@@ -89,7 +89,7 @@ explorer.sample("hr.payslip", fields=["name", "state", "employee_id"])
 Use directly when you need raw `execute_kw` access.
 
 ```python
-from odoo_rpc import OdooManager
+from unergy_odoo import OdooManager
 
 mgr = OdooManager()
 uid = mgr.authenticate()
@@ -104,7 +104,7 @@ High-level dataclasses for registering `hr.salary.attachment` records in Odoo.
 
 ```python
 from datetime import date
-from odoo_rpc.novedades import BonoGimnasio
+from unergy_odoo.novedades import BonoGimnasio
 
 bono = BonoGimnasio(
     identification="1234567890",
@@ -120,7 +120,7 @@ odoo_id = bono.register()
 
 ```python
 from datetime import date
-from odoo_rpc.novedades import Viatico
+from unergy_odoo.novedades import Viatico
 
 viatico = Viatico(
     identification="1234567890",
@@ -160,7 +160,7 @@ Subclass `NovedadBase`, set `DEDUCTION_TYPE`, and override `_payload()` for any 
 
 ```python
 from dataclasses import dataclass, field
-from odoo_rpc.novedades import NovedadBase
+from unergy_odoo.novedades import NovedadBase
 
 @dataclass
 class AuxilioTransporte(NovedadBase):

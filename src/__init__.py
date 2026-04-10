@@ -1,5 +1,5 @@
-from odoo_rpc.client import FIELD_TYPES, RELATIONAL_TYPES, Odoo, OdooExplorer, OdooManager
-from odoo_rpc.novedades import (
+from unergy_odoo.client import FIELD_TYPES, RELATIONAL_TYPES, Odoo, OdooExplorer, OdooManager
+from unergy_odoo.novedades import (
     Attachment,
     BonoGimnasio,
     EmployeeNotFound,

@@ -4,7 +4,7 @@ from datetime import date
 from pathlib import Path
 from typing import IO
 
-from odoo_rpc.client import Odoo
+from unergy_odoo.client import Odoo
 
 # Tipos aceptados como archivo adjunto: ruta o file-like object
 Attachment = str | Path | IO[bytes]
@@ -176,7 +176,7 @@ class BonoGimnasio(NovedadBase):
     Tipo: Bono (EPCTV) No Salarial — deduction_type='BONO_EPCTV_NS'
 
     Uso:
-        from odoo_rpc.novedades import BonoGimnasio
+        from unergy_odoo.novedades import BonoGimnasio
 
         bono = BonoGimnasio(
             identification="1234567890",
@@ -201,7 +201,7 @@ class Viatico(NovedadBase):
     Tipo: Reintegro (Entrada) — deduction_type='REINTEGRO'
 
     Uso:
-        from odoo_rpc.novedades import Viatico
+        from unergy_odoo.novedades import Viatico
 
         viatico = Viatico(
             identification="1234567890",
