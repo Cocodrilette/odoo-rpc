@@ -10,6 +10,41 @@ from unergy_odoo.client import Odoo, OdooCredentials
 Attachment = str | Path | IO[bytes]
 
 
+class TypePayment:
+    MONTHLY = "monthly"
+    FIRST_HALF = "first_half"
+    SECOND_HALF = "second_half"
+    BOTH_FORTNIGHT = "both_fortnight"
+
+    @staticmethod
+    def determine_type(date_start: date) -> str:
+        """Return FIRST_HALF or SECOND_HALF based on the day of the month."""
+        day = date_start.day
+        if (1 <= day <= 13) or (28 <= day <= 31):
+            return TypePayment.FIRST_HALF
+        return TypePayment.SECOND_HALF
+
+    @staticmethod
+    def determine_date(date_start: date, type_payment: str) -> date:
+        """Return the actual payment date for the given period."""
+        day = date_start.day
+        month = date_start.month
+
+        # February cap requested by accounting
+        day_cap = 26 if month != 2 else 28
+        if day <= day_cap:
+            return date(
+                year=date_start.year,
+                month=month,
+                day=15 if type_payment == TypePayment.FIRST_HALF else 30,
+            )
+        return date(
+            year=date_start.year,
+            month=month + 1,
+            day=15 if type_payment == TypePayment.FIRST_HALF else 30,
+        )
+
+
 class EmployeeNotFound(Exception):
     pass
 
@@ -28,9 +63,11 @@ class NovedadBase:
         description     — Descripción de la novedad
         monthly_amount  — Monto mensual (COP)
         date_start      — Fecha de inicio
-        state           — Estado al crear (default: 'open')
-        attachments     — Lista de archivos adjuntos (rutas o file-like objects)
-        type_payment    — Quincena de aplicación:
+        state              — Estado al crear (default: 'open')
+        attachments        — Lista de archivos adjuntos (rutas o file-like objects)
+        complete_previous  — Si True (default), cierra las novedades activas previas
+                             del mismo empleado y concepto antes de crear la nueva
+        type_payment       — Quincena de aplicación:
                             'monthly' | 'first_half' | 'second_half' | 'both_fortnight'
 
     Credentials:
@@ -49,6 +86,7 @@ class NovedadBase:
     type_payment: str
     state: str = "open"
     attachments: list[Attachment] = field(default_factory=list)
+    complete_previous: bool = True
 
     # Optional Odoo credential overrides (fall back to env vars if not provided).
     # odoo_credentials takes priority over the individual odoo_* fields.
@@ -149,6 +187,29 @@ class NovedadBase:
             )
 
     # ------------------------------------------------------------------
+    # Novedades previas
+    # ------------------------------------------------------------------
+
+    def _complete_previous_active_novedades(self, employee_id: int) -> None:
+        """
+        Marca como completadas (state='close') todas las novedades activas
+        (state='open') del mismo empleado y mismo concepto (deduction_type).
+        Se llama antes de crear la nueva novedad para evitar doble pago.
+        """
+        odoo_salary = self._odoo("hr.salary.attachment")
+        previous_ids = odoo_salary.get_list_value_field(
+            fields=["id"],
+            filter=[
+                ["employee_id", "=", employee_id],
+                ["deduction_type", "=", self.DEDUCTION_TYPE],
+                ["state", "=", "open"],
+            ],
+            field="id",
+        )
+        if previous_ids:
+            odoo_salary.update(previous_ids, {"state": "close"})
+
+    # ------------------------------------------------------------------
     # Acción principal
     # ------------------------------------------------------------------
 
@@ -157,6 +218,9 @@ class NovedadBase:
         Busca el empleado, crea el registro en hr.salary.attachment
         y sube los archivos adjuntos si se proporcionaron.
 
+        Si complete_previous=True (default), cierra todas las novedades activas
+        del mismo empleado y concepto antes de crear la nueva.
+
         Returns:
             ID del registro creado en Odoo.
 
@@ -164,6 +228,8 @@ class NovedadBase:
             EmployeeNotFound: si el documento no corresponde a ningún empleado.
         """
         employee_id = self._resolve_employee()
+        if self.complete_previous:
+            self._complete_previous_active_novedades(employee_id)
         payload = {**self._base_payload(employee_id), **self._payload()}
         record_id = self._odoo("hr.salary.attachment").create(payload)
         self._upload_attachments(record_id)

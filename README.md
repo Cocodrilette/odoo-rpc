@@ -5,11 +5,11 @@ Lightweight Odoo XML-RPC client for Python. No Django required.
 ## Installation
 
 ```bash
-# Local install (editable)
-pip install -e /path/to/unergy-odoo
+# From PyPI
+pip install unergy-odoo
 
 # With uv
-uv add /path/to/unergy-odoo
+uv add unergy-odoo
 ```
 
 ## Configuration
@@ -23,11 +23,36 @@ export ODOO_USERNAME="user@example.com"
 export ODOO_PASSWORD="your-api-key"
 ```
 
-Any constructor accepts explicit overrides that take priority over env vars:
+### Multicompany support
+
+Use `OdooCredentials` to bundle credentials for a specific company and pass them
+to any class. The library does not care where the values come from.
 
 ```python
-odoo = Odoo("hr.payslip", host="https://...", db="mydb", username="u", password="p")
+from unergy_odoo import Odoo, OdooCredentials
+
+creds_a = OdooCredentials(
+    host="https://company-a.odoo.com",
+    db="company_a",
+    username="admin@a.com",
+    password="secret",
+)
+creds_b = OdooCredentials(
+    host="https://company-b.odoo.com",
+    db="company_b",
+    username="admin@b.com",
+    password="secret",
+)
+
+partners_a = Odoo("res.partner", credentials=creds_a)
+partners_b = Odoo("res.partner", credentials=creds_b)
 ```
+
+Credential resolution order for all classes:
+
+1. `credentials` argument (`OdooCredentials` instance)
+2. Individual keyword arguments (`host`, `db`, `username`, `password`)
+3. Environment variables
 
 ## Usage
 
@@ -100,18 +125,65 @@ result = mgr._exec(mgr.db, uid, mgr.password, "hr.payslip", "search_count", [[]]
 
 High-level dataclasses for registering `hr.salary.attachment` records in Odoo.
 
+### `TypePayment`
+
+Constants and helpers for payment period logic.
+
+```python
+from unergy_odoo import TypePayment
+from datetime import date
+
+# Constants
+TypePayment.MONTHLY          # "monthly"
+TypePayment.FIRST_HALF       # "first_half"
+TypePayment.SECOND_HALF      # "second_half"
+TypePayment.BOTH_FORTNIGHT   # "both_fortnight"
+
+# Determine the payment half from a date
+tp = TypePayment.determine_type(date(2026, 4, 10))   # "second_half"
+tp = TypePayment.determine_type(date(2026, 4, 1))    # "first_half"
+
+# Get the actual payment date for a period
+pd = TypePayment.determine_date(date(2026, 4, 10), TypePayment.SECOND_HALF)  # date(2026, 4, 30)
+pd = TypePayment.determine_date(date(2026, 4, 1),  TypePayment.FIRST_HALF)   # date(2026, 4, 15)
+```
+
+| Value | Quincena |
+|---|---|
+| `TypePayment.MONTHLY` | Mensual |
+| `TypePayment.FIRST_HALF` | Primera quincena |
+| `TypePayment.SECOND_HALF` | Segunda quincena |
+| `TypePayment.BOTH_FORTNIGHT` | Ambas quincenas |
+
+### Auto-closing previous novedades
+
+By default, `register()` closes all active (`state='open'`) novedades for the
+same employee and `deduction_type` before creating the new one, preventing
+double payments.
+
+To disable this behaviour, pass `complete_previous=False`:
+
+```python
+bono = BonoGimnasio(
+    ...,
+    complete_previous=False,
+)
+odoo_id = bono.register()
+```
+
 ### `BonoGimnasio`
 
 ```python
 from datetime import date
-from unergy_odoo.novedades import BonoGimnasio
+from unergy_odoo import BonoGimnasio, TypePayment
 
+date_start = date(2026, 4, 1)
 bono = BonoGimnasio(
     identification="1234567890",
     description="GIMNASIO JOHN DOE 2026-04-15 #10",
     monthly_amount=80_000,
-    date_start=date(2026, 4, 1),
-    type_payment="second_half",
+    date_start=date_start,
+    type_payment=TypePayment.determine_type(date_start),
 )
 odoo_id = bono.register()
 ```
@@ -120,14 +192,14 @@ odoo_id = bono.register()
 
 ```python
 from datetime import date
-from unergy_odoo.novedades import Viatico
+from unergy_odoo import Viatico, TypePayment
 
 viatico = Viatico(
     identification="1234567890",
     description="Viático viaje Bogotá",
     monthly_amount=150_000,
     date_start=date(2026, 4, 1),
-    type_payment="first_half",
+    type_payment=TypePayment.FIRST_HALF,
     attachments=["soporte.pdf"],        # str, Path, or file-like object
 )
 odoo_id = viatico.register()
@@ -138,21 +210,42 @@ viatico = Viatico(
     description="Viático viaje Medellín",
     monthly_amount=0,
     date_start=date(2026, 4, 1),
-    type_payment="monthly",
+    type_payment=TypePayment.MONTHLY,
     total_amount=300_000,
     has_total_amount=True,
     date_end=date(2026, 4, 30),
 )
 ```
 
-#### `type_payment` values
+### `Deuda`
 
-| Value | Quincena |
-|---|---|
-| `monthly` | Mensual |
-| `first_half` | Primera quincena |
-| `second_half` | Segunda quincena |
-| `both_fortnight` | Ambas quincenas |
+```python
+from datetime import date
+from unergy_odoo import Deuda, TypePayment
+
+deuda = Deuda(
+    identification="1234567890",
+    description="Comidas 2026-04-01/2026-04-15 — D:3 A:5 C:0",
+    monthly_amount=45_000,
+    date_start=date(2026, 4, 1),
+    type_payment=TypePayment.FIRST_HALF,
+    date_end=date(2026, 4, 15),         # optional
+)
+odoo_id = deuda.register()
+```
+
+### Credential overrides per novedad
+
+Pass an `OdooCredentials` instance to target a specific company:
+
+```python
+from unergy_odoo import BonoGimnasio, OdooCredentials
+
+creds = OdooCredentials(host="https://staging.odoo.com", db="staging-db",
+                        username="test@example.com", password="staging-key")
+
+bono = BonoGimnasio(..., odoo_credentials=creds)
+```
 
 ### Adding new novedad types
 
@@ -160,7 +253,7 @@ Subclass `NovedadBase`, set `DEDUCTION_TYPE`, and override `_payload()` for any 
 
 ```python
 from dataclasses import dataclass, field
-from unergy_odoo.novedades import NovedadBase
+from unergy_odoo import NovedadBase
 
 @dataclass
 class AuxilioTransporte(NovedadBase):
@@ -168,18 +261,4 @@ class AuxilioTransporte(NovedadBase):
 
     def _payload(self) -> dict:
         return {}
-```
-
-### Credential overrides per novedad
-
-If you need different credentials for a specific novedad instance:
-
-```python
-bono = BonoGimnasio(
-    ...,
-    odoo_host="https://staging.odoo.com",
-    odoo_db="staging-db",
-    odoo_username="test@example.com",
-    odoo_password="staging-key",
-)
 ```

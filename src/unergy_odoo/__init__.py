@@ -5,6 +5,7 @@ from unergy_odoo.novedades import (
     Deuda,
     EmployeeNotFound,
     NovedadBase,
+    TypePayment,
     Viatico,
 )
 
@@ -15,6 +16,7 @@ __all__ = [
     "OdooExplorer",
     "FIELD_TYPES",
     "RELATIONAL_TYPES",
+    "TypePayment",
     "NovedadBase",
     "BonoGimnasio",
     "Deuda",
