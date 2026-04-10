@@ -4,7 +4,7 @@ from datetime import date
 from pathlib import Path
 from typing import IO
 
-from unergy_odoo.client import Odoo
+from unergy_odoo.client import Odoo, OdooCredentials
 
 # Tipos aceptados como archivo adjunto: ruta o file-like object
 Attachment = str | Path | IO[bytes]
@@ -34,8 +34,10 @@ class NovedadBase:
                             'monthly' | 'first_half' | 'second_half' | 'both_fortnight'
 
     Credentials:
-        Credentials are read from env vars ODOO_HOST, ODOO_DB, ODOO_USERNAME,
-        ODOO_PASSWORD unless overridden via the odoo_* constructor arguments.
+        Resolution order:
+            1. odoo_credentials (OdooCredentials instance)
+            2. Individual odoo_host / odoo_db / odoo_username / odoo_password fields
+            3. Environment variables ODOO_HOST, ODOO_DB, ODOO_USERNAME, ODOO_PASSWORD
     """
 
     DEDUCTION_TYPE: str = field(init=False)
@@ -48,7 +50,9 @@ class NovedadBase:
     state: str = "open"
     attachments: list[Attachment] = field(default_factory=list)
 
-    # Optional Odoo credential overrides (fall back to env vars if not provided)
+    # Optional Odoo credential overrides (fall back to env vars if not provided).
+    # odoo_credentials takes priority over the individual odoo_* fields.
+    odoo_credentials: OdooCredentials | None = field(default=None, repr=False)
     odoo_host: str | None = field(default=None, repr=False)
     odoo_db: str | None = field(default=None, repr=False)
     odoo_username: str | None = field(default=None, repr=False)
@@ -59,6 +63,8 @@ class NovedadBase:
     # ------------------------------------------------------------------
 
     def _odoo(self, model: str) -> Odoo:
+        if self.odoo_credentials is not None:
+            return Odoo(model, credentials=self.odoo_credentials)
         return Odoo(
             model,
             host=self.odoo_host,

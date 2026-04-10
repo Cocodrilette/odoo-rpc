@@ -2,6 +2,7 @@ import os
 import ssl
 import time
 import xmlrpc.client
+from dataclasses import dataclass
 
 _ssl_context = ssl.create_default_context()
 _ssl_context.check_hostname = False
@@ -11,13 +12,37 @@ _IDLE_RETRIES = 3
 _IDLE_DELAY = 5  # seconds between retries when Odoo.sh is waking up
 
 
+@dataclass
+class OdooCredentials:
+    """
+    Bundles Odoo connection details for a single company/instance.
+
+    Pass an instance to Odoo, OdooExplorer, or NovedadBase subclasses to target
+    a specific company, regardless of where the credentials come from.
+
+    Example::
+
+        creds_a = OdooCredentials(host="https://a.odoo.com", db="company_a", username="admin", password="...")
+        creds_b = OdooCredentials(host="https://b.odoo.com", db="company_b", username="admin", password="...")
+
+        partners_a = Odoo("res.partner", credentials=creds_a)
+        partners_b = Odoo("res.partner", credentials=creds_b)
+    """
+
+    host: str
+    db: str
+    username: str
+    password: str
+
+
 class OdooManager:
     """
     Base Odoo XML-RPC connection manager.
 
     Credentials are resolved in this order:
-        1. Constructor arguments (host, db, username, password)
-        2. Environment variables: ODOO_HOST, ODOO_DB, ODOO_USERNAME, ODOO_PASSWORD
+        1. ``credentials`` argument (OdooCredentials instance)
+        2. Individual constructor arguments (host, db, username, password)
+        3. Environment variables: ODOO_HOST, ODOO_DB, ODOO_USERNAME, ODOO_PASSWORD
     """
 
     def __init__(
@@ -26,11 +51,18 @@ class OdooManager:
         db: str | None = None,
         username: str | None = None,
         password: str | None = None,
+        credentials: OdooCredentials | None = None,
     ):
-        self.host = host or os.environ["ODOO_HOST"]
-        self.db = db or os.environ["ODOO_DB"]
-        self.username = username or os.environ["ODOO_USERNAME"]
-        self.password = password or os.environ["ODOO_PASSWORD"]
+        if credentials is not None:
+            self.host = credentials.host
+            self.db = credentials.db
+            self.username = credentials.username
+            self.password = credentials.password
+        else:
+            self.host = host or os.environ["ODOO_HOST"]
+            self.db = db or os.environ["ODOO_DB"]
+            self.username = username or os.environ["ODOO_USERNAME"]
+            self.password = password or os.environ["ODOO_PASSWORD"]
 
         # Per-instance proxies — shared proxies are not thread-safe.
         self.common = xmlrpc.client.ServerProxy(
@@ -69,8 +101,9 @@ class Odoo(OdooManager):
         db: str | None = None,
         username: str | None = None,
         password: str | None = None,
+        credentials: OdooCredentials | None = None,
     ):
-        super().__init__(host=host, db=db, username=username, password=password)
+        super().__init__(host=host, db=db, username=username, password=password, credentials=credentials)
         self.model_name = model_name
         self.uid = self.authenticate()
 
@@ -318,8 +351,9 @@ class OdooExplorer(OdooManager):
         db: str | None = None,
         username: str | None = None,
         password: str | None = None,
+        credentials: OdooCredentials | None = None,
     ):
-        super().__init__(host=host, db=db, username=username, password=password)
+        super().__init__(host=host, db=db, username=username, password=password, credentials=credentials)
         self.uid = self.authenticate()
 
     def _exec(self, model: str, method: str, args: list, kwargs: dict = {}):

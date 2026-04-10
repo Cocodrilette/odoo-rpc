@@ -1,4 +1,4 @@
-from unergy_odoo.client import FIELD_TYPES, RELATIONAL_TYPES, Odoo, OdooExplorer, OdooManager
+from unergy_odoo.client import FIELD_TYPES, RELATIONAL_TYPES, Odoo, OdooCredentials, OdooExplorer, OdooManager
 from unergy_odoo.novedades import (
     Attachment,
     BonoGimnasio,
@@ -9,6 +9,7 @@ from unergy_odoo.novedades import (
 )
 
 __all__ = [
+    "OdooCredentials",
     "OdooManager",
     "Odoo",
     "OdooExplorer",
