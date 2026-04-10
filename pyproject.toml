@@ -4,10 +4,11 @@ build-backend = "hatchling.build"
 
 [project]
 name = "unergy-odoo"
-version = "0.1.0"
+version = "0.2.0"
 description = "Lightweight Odoo XML-RPC client with buit-in payroll novedades support"
 requires-python = ">=3.10"
 dependencies = []
+readme = "README.md"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/unergy_odoo"]

@@ -4,7 +4,7 @@ from datetime import date
 from pathlib import Path
 from typing import IO
 
-from client import Odoo
+from unergy_odoo.client import Odoo
 
 # Tipos aceptados como archivo adjunto: ruta o file-like object
 Attachment = str | Path | IO[bytes]
@@ -235,3 +235,34 @@ class Viatico(NovedadBase):
         if self.date_end is not None:
             extra["date_end"] = str(self.date_end)
         return extra
+
+
+@dataclass
+class Deuda(NovedadBase):
+    """
+    Registra una deuda a descontar de nómina en Odoo.
+    Tipo: Deuda — deduction_type='DEUDA'
+
+    Uso:
+        from unergy_odoo.novedades import Deuda
+
+        deuda = Deuda(
+            identification="1234567890",
+            description="Comidas 2026-04-01/2026-04-15 — D:3 A:5 C:0",
+            monthly_amount=45000,
+            date_start=date(2026, 4, 1),
+            type_payment="first_half",
+        )
+        odoo_id = deuda.register()
+
+    Args opcionales:
+        date_end  — Fecha fin si la deuda tiene vencimiento
+    """
+
+    DEDUCTION_TYPE: str = field(init=False, default="DEUDA")
+    date_end: date | None = None
+
+    def _payload(self) -> dict:
+        if self.date_end is not None:
+            return {"date_end": str(self.date_end)}
+        return {}

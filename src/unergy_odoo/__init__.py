@@ -1,7 +1,8 @@
-from client import FIELD_TYPES, RELATIONAL_TYPES, Odoo, OdooExplorer, OdooManager
-from novedades import (
+from unergy_odoo.client import FIELD_TYPES, RELATIONAL_TYPES, Odoo, OdooExplorer, OdooManager
+from unergy_odoo.novedades import (
     Attachment,
     BonoGimnasio,
+    Deuda,
     EmployeeNotFound,
     NovedadBase,
     Viatico,
@@ -15,6 +16,7 @@ __all__ = [
     "RELATIONAL_TYPES",
     "NovedadBase",
     "BonoGimnasio",
+    "Deuda",
     "Viatico",
     "EmployeeNotFound",
     "Attachment",
