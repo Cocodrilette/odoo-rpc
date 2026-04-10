@@ -4,7 +4,7 @@ from datetime import date
 from pathlib import Path
 from typing import IO
 
-from unergy_odoo.client import Odoo
+from client import Odoo
 
 # Tipos aceptados como archivo adjunto: ruta o file-like object
 Attachment = str | Path | IO[bytes]
