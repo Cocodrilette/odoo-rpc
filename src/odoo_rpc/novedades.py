@@ -1,0 +1,237 @@
+import base64
+from dataclasses import dataclass, field
+from datetime import date
+from pathlib import Path
+from typing import IO
+
+from odoo_rpc.client import Odoo
+
+# Tipos aceptados como archivo adjunto: ruta o file-like object
+Attachment = str | Path | IO[bytes]
+
+
+class EmployeeNotFound(Exception):
+    pass
+
+
+@dataclass
+class NovedadBase:
+    """
+    Clase base para registrar novedades de nómina en Odoo (hr.salary.attachment).
+
+    Las subclases deben definir:
+        DEDUCTION_TYPE: str  — clave técnica del tipo de novedad
+        _payload() -> dict   — campos específicos del tipo (sin employee_id ni deduction_type)
+
+    Campos comunes (aplican a todas las novedades):
+        identification  — Documento de identidad del empleado (cédula)
+        description     — Descripción de la novedad
+        monthly_amount  — Monto mensual (COP)
+        date_start      — Fecha de inicio
+        state           — Estado al crear (default: 'open')
+        attachments     — Lista de archivos adjuntos (rutas o file-like objects)
+        type_payment    — Quincena de aplicación:
+                            'monthly' | 'first_half' | 'second_half' | 'both_fortnight'
+
+    Credentials:
+        Credentials are read from env vars ODOO_HOST, ODOO_DB, ODOO_USERNAME,
+        ODOO_PASSWORD unless overridden via the odoo_* constructor arguments.
+    """
+
+    DEDUCTION_TYPE: str = field(init=False)
+
+    identification: str
+    description: str
+    monthly_amount: float
+    date_start: date
+    type_payment: str
+    state: str = "open"
+    attachments: list[Attachment] = field(default_factory=list)
+
+    # Optional Odoo credential overrides (fall back to env vars if not provided)
+    odoo_host: str | None = field(default=None, repr=False)
+    odoo_db: str | None = field(default=None, repr=False)
+    odoo_username: str | None = field(default=None, repr=False)
+    odoo_password: str | None = field(default=None, repr=False)
+
+    # ------------------------------------------------------------------
+    # Internal helpers
+    # ------------------------------------------------------------------
+
+    def _odoo(self, model: str) -> Odoo:
+        return Odoo(
+            model,
+            host=self.odoo_host,
+            db=self.odoo_db,
+            username=self.odoo_username,
+            password=self.odoo_password,
+        )
+
+    # ------------------------------------------------------------------
+    # Resolución del empleado
+    # ------------------------------------------------------------------
+
+    def _resolve_employee(self) -> int:
+        """
+        Busca el empleado en Odoo por número de documento de identidad.
+        Lanza EmployeeNotFound si no existe.
+        """
+        odoo_employee = self._odoo("hr.employee")
+        try:
+            return odoo_employee.get_id(
+                filter=[["identification_id", "=", self.identification]]
+            )
+        except Odoo.DoesNotExist:
+            raise EmployeeNotFound(
+                f"No se encontró un empleado con documento '{self.identification}' en Odoo."
+            )
+
+    # ------------------------------------------------------------------
+    # Construcción del payload
+    # ------------------------------------------------------------------
+
+    def _base_payload(self, employee_id: int) -> dict:
+        # Campos requeridos por hr.salary.attachment para cualquier novedad
+        return {
+            "employee_id": employee_id,
+            "deduction_type": self.DEDUCTION_TYPE,
+            "description": self.description,
+            "monthly_amount": self.monthly_amount,
+            "date_start": str(self.date_start),
+            "state": self.state,
+            "type_payment": self.type_payment,
+        }
+
+    def _payload(self) -> dict:
+        # Las subclases sobreescriben este método para agregar campos específicos
+        return {}
+
+    # ------------------------------------------------------------------
+    # Archivos adjuntos
+    # ------------------------------------------------------------------
+
+    def _upload_attachments(self, record_id: int) -> None:
+        """
+        Sube los archivos en self.attachments como ir.attachment
+        vinculados al registro recién creado.
+        Acepta rutas de archivo (str o Path) y file-like objects.
+        """
+        if not self.attachments:
+            return
+
+        odoo_attachment = self._odoo("ir.attachment")
+
+        for attachment in self.attachments:
+            if isinstance(attachment, (str, Path)):
+                # Ruta de archivo: leer contenido y usar el nombre del archivo
+                path = Path(attachment)
+                content = path.read_bytes()
+                name = path.name
+            else:
+                # File-like object: leer contenido y extraer nombre si está disponible
+                content = attachment.read()
+                name = Path(getattr(attachment, "name", "adjunto")).name
+
+            odoo_attachment.create(
+                {
+                    "res_model": "hr.salary.attachment",
+                    "res_id": record_id,
+                    "type": "binary",
+                    "name": name,
+                    "datas": base64.b64encode(content).decode("ascii"),
+                }
+            )
+
+    # ------------------------------------------------------------------
+    # Acción principal
+    # ------------------------------------------------------------------
+
+    def register(self) -> int:
+        """
+        Busca el empleado, crea el registro en hr.salary.attachment
+        y sube los archivos adjuntos si se proporcionaron.
+
+        Returns:
+            ID del registro creado en Odoo.
+
+        Raises:
+            EmployeeNotFound: si el documento no corresponde a ningún empleado.
+        """
+        employee_id = self._resolve_employee()
+        payload = {**self._base_payload(employee_id), **self._payload()}
+        record_id = self._odoo("hr.salary.attachment").create(payload)
+        self._upload_attachments(record_id)
+        return record_id
+
+
+# ----------------------------------------------------------------------
+# Novedades concretas
+# ----------------------------------------------------------------------
+
+
+@dataclass
+class BonoGimnasio(NovedadBase):
+    """
+    Registra un bono de gimnasio en Odoo.
+    Tipo: Bono (EPCTV) No Salarial — deduction_type='BONO_EPCTV_NS'
+
+    Uso:
+        from odoo_rpc.novedades import BonoGimnasio
+
+        bono = BonoGimnasio(
+            identification="1234567890",
+            description="GIMNASIO JOHN DOE 2026-04-15 #10",
+            monthly_amount=80000,
+            date_start=date(2026, 4, 1),
+            type_payment="second_half",
+        )
+        odoo_id = bono.register()
+    """
+
+    DEDUCTION_TYPE: str = field(init=False, default="BONO_EPCTV_NS")
+
+    def _payload(self) -> dict:
+        return {}
+
+
+@dataclass
+class Viatico(NovedadBase):
+    """
+    Registra un viático en Odoo.
+    Tipo: Reintegro (Entrada) — deduction_type='REINTEGRO'
+
+    Uso:
+        from odoo_rpc.novedades import Viatico
+
+        viatico = Viatico(
+            identification="1234567890",
+            description="Viático viaje Bogotá",
+            monthly_amount=150000,
+            date_start=date(2026, 4, 1),
+            attachments=["soporte.pdf"],          # opcional, uno o varios
+        )
+        odoo_id = viatico.register()
+
+    Args opcionales:
+        total_amount      — Monto total si el pago es por valor fijo (ej. pago único)
+        has_total_amount  — Activar cuando se usa total_amount
+        date_end          — Fecha fin si el viático tiene vencimiento
+        type_payment      — Quincena de aplicación:
+                            'monthly' | 'first_half' | 'second_half' | 'both_fortnight'
+        attachments       — Lista de rutas o file-like objects a adjuntar
+    """
+
+    DEDUCTION_TYPE: str = field(init=False, default="REINTEGRO")
+
+    total_amount: float | None = None
+    has_total_amount: bool = False
+    date_end: date | None = None
+
+    def _payload(self) -> dict:
+        extra = {}
+        if self.has_total_amount and self.total_amount is not None:
+            extra["has_total_amount"] = True
+            extra["total_amount"] = self.total_amount
+        if self.date_end is not None:
+            extra["date_end"] = str(self.date_end)
+        return extra

@@ -1,0 +1,13 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "odoo-rpc"
+version = "0.1.0"
+description = "Lightweight Odoo XML-RPC client with payroll novedades support"
+requires-python = ">=3.10"
+dependencies = []
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/odoo_rpc"]
