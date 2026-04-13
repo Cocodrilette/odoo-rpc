@@ -171,6 +171,44 @@ bono = BonoGimnasio(
 odoo_id = bono.register()
 ```
 
+### Common optional fields
+
+All novedad types inherit these optional fields from `NovedadBase`. They are only
+sent to Odoo when their value is not `None`.
+
+| Field | Type | Description |
+|---|---|---|
+| `total_amount` | `float \| None` | Total amount of the concept (e.g. for fixed-amount payments) |
+| `remaining_amount` | `float \| None` | Remaining unpaid balance |
+
+```python
+deuda = Deuda(
+    identification="1234567890",
+    description="Préstamo equipo",
+    monthly_amount=45_000,
+    date_start=date(2026, 4, 1),
+    type_payment=TypePayment.FIRST_HALF,
+    total_amount=180_000,
+    remaining_amount=135_000,
+)
+```
+
+### Extra fields
+
+Pass any arbitrary Odoo field via `extra_fields`. Values that are `None` are
+ignored. These are merged last, so they take precedence over all other fields.
+
+```python
+bono = BonoGimnasio(
+    identification="1234567890",
+    description="GIMNASIO JOHN DOE 2026-04-15 #10",
+    monthly_amount=80_000,
+    date_start=date(2026, 4, 1),
+    type_payment=TypePayment.SECOND_HALF,
+    extra_fields={"x_custom_field": "value", "note": "approved by HR"},
+)
+```
+
 ### `BonoGimnasio`
 
 ```python
@@ -212,7 +250,6 @@ viatico = Viatico(
     date_start=date(2026, 4, 1),
     type_payment=TypePayment.MONTHLY,
     total_amount=300_000,
-    has_total_amount=True,
     date_end=date(2026, 4, 30),
 )
 ```

@@ -75,6 +75,15 @@ class NovedadBase:
             1. odoo_credentials (OdooCredentials instance)
             2. Individual odoo_host / odoo_db / odoo_username / odoo_password fields
             3. Environment variables ODOO_HOST, ODOO_DB, ODOO_USERNAME, ODOO_PASSWORD
+
+    Optional fields (included in the payload only when not None):
+        total_amount      — Monto total del concepto (ej. para pagos por valor fijo)
+        remaining_amount  — Monto restante pendiente de pago
+
+    Extra fields:
+        extra_fields      — Diccionario con campos adicionales de Odoo. Solo los valores
+                            que no sean None se incluyen en el payload. Tienen prioridad
+                            sobre los campos base y los de la subclase.
     """
 
     DEDUCTION_TYPE: str = field(init=False)
@@ -87,6 +96,9 @@ class NovedadBase:
     state: str = "open"
     attachments: list[Attachment] = field(default_factory=list)
     complete_previous: bool = True
+    total_amount: float | None = None
+    remaining_amount: float | None = None
+    extra_fields: dict = field(default_factory=dict)
 
     # Optional Odoo credential overrides (fall back to env vars if not provided).
     # odoo_credentials takes priority over the individual odoo_* fields.
@@ -136,7 +148,7 @@ class NovedadBase:
 
     def _base_payload(self, employee_id: int) -> dict:
         # Campos requeridos por hr.salary.attachment para cualquier novedad
-        return {
+        payload = {
             "employee_id": employee_id,
             "deduction_type": self.DEDUCTION_TYPE,
             "description": self.description,
@@ -145,6 +157,11 @@ class NovedadBase:
             "state": self.state,
             "type_payment": self.type_payment,
         }
+        if self.total_amount is not None:
+            payload["total_amount"] = self.total_amount
+        if self.remaining_amount is not None:
+            payload["remaining_amount"] = self.remaining_amount
+        return payload
 
     def _payload(self) -> dict:
         # Las subclases sobreescriben este método para agregar campos específicos
@@ -230,7 +247,8 @@ class NovedadBase:
         employee_id = self._resolve_employee()
         if self.complete_previous:
             self._complete_previous_active_novedades(employee_id)
-        payload = {**self._base_payload(employee_id), **self._payload()}
+        extra = {k: v for k, v in self.extra_fields.items() if v is not None}
+        payload = {**self._base_payload(employee_id), **self._payload(), **extra}
         record_id = self._odoo("hr.salary.attachment").create(payload)
         self._upload_attachments(record_id)
         return record_id
@@ -285,28 +303,21 @@ class Viatico(NovedadBase):
         odoo_id = viatico.register()
 
     Args opcionales:
-        total_amount      — Monto total si el pago es por valor fijo (ej. pago único)
-        has_total_amount  — Activar cuando se usa total_amount
-        date_end          — Fecha fin si el viático tiene vencimiento
-        type_payment      — Quincena de aplicación:
-                            'monthly' | 'first_half' | 'second_half' | 'both_fortnight'
-        attachments       — Lista de rutas o file-like objects a adjuntar
+        total_amount  — Monto total si el pago es por valor fijo (heredado de NovedadBase)
+        date_end      — Fecha fin si el viático tiene vencimiento
+        type_payment  — Quincena de aplicación:
+                        'monthly' | 'first_half' | 'second_half' | 'both_fortnight'
+        attachments   — Lista de rutas o file-like objects a adjuntar
     """
 
     DEDUCTION_TYPE: str = field(init=False, default="REINTEGRO")
 
-    total_amount: float | None = None
-    has_total_amount: bool = False
     date_end: date | None = None
 
     def _payload(self) -> dict:
-        extra = {}
-        if self.has_total_amount and self.total_amount is not None:
-            extra["has_total_amount"] = True
-            extra["total_amount"] = self.total_amount
         if self.date_end is not None:
-            extra["date_end"] = str(self.date_end)
-        return extra
+            return {"date_end": str(self.date_end)}
+        return {}
 
 
 @dataclass
